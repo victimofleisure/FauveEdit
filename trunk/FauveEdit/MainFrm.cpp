@@ -11,6 +11,7 @@
 		01		15jan25	add update options methods
         02		02oct26	add histogram bar
 		03		06oct26	make app look an index instead of a resource ID
+		04		29dec26	in UpdateOptions, use thread count accessor 
 
 */
 
@@ -490,7 +491,7 @@ void CMainFrame::UpdateOptions(const COptions& optsPrev)
 			return;
 		}
 		if (theApp.m_options.UseThreads()) {
-			if (!theApp.m_LoopTiler.Create(theApp.m_options.m_nThreadCount)) {
+			if (!theApp.m_LoopTiler.Create(theApp.m_options.GetThreadCount())) {
 				AfxMessageBox(IDS_APP_ERR_CANT_CREATE_THREADS);
 				return;
 			}

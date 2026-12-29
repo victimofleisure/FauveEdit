@@ -8,6 +8,7 @@
 		revision history:
 		rev		date	comments
         00		29apr20	initial version
+		01		29dec26	make input histogram account for cropping
 
 */
 
@@ -47,6 +48,7 @@ void CLevelsBar::OnUpdate(CView* pSender, LPARAM lHint, CObject* pHint)
 	switch (lHint) {
 	case CFauveDoc::HINT_NONE:
 	case CFauveDoc::HINT_LEVELS:
+	case CFauveDoc::HINT_CROP:
 		Invalidate();
 		break;
 	}
@@ -222,14 +224,18 @@ void CLevelsBar::OnPaint()
 			int	nLevels = CFauveDoc::HISTOGRAM_LEVELS;
 			double	fWidth = double(szLevels.cx) / nLevels;
 			int	x1 = m_rLevels.left;
-			DWORD	nLumaMax = pDoc->m_histogram.m_nLumaMax;
-			for (int iLevel = 0; iLevel < nLevels; iLevel++) {
-				int	x2 = Round(fWidth * (iLevel + 1)) + m_rLevels.left;
-				DWORD	nSamp = pDoc->m_histogram.m_arrLuma[iLevel];
-				int	y = m_rLevels.bottom - Round(double(nSamp) / nLumaMax * szLevels.cy);
-				dc.FillSolidRect(x1, m_rLevels.top, x2, y, m_clrBkgnd);
-				dc.FillSolidRect(x1, y, x2, m_rLevels.bottom, m_clrLevel);
-				x1 = x2;
+			DWORD	nLumaMax = pDoc->m_nLumaMax;
+			if (nLumaMax > 0) {	// if at least one non-zero bin
+				for (int iLevel = 0; iLevel < nLevels; iLevel++) {	// for each level
+					int	x2 = Round(fWidth * (iLevel + 1)) + m_rLevels.left;
+					DWORD	nSamp = pDoc->m_arrLumaBin[iLevel];
+					int	y = m_rLevels.bottom - Round(double(nSamp) / nLumaMax * szLevels.cy);
+					dc.FillSolidRect(x1, m_rLevels.top, x2, y, m_clrBkgnd);
+					dc.FillSolidRect(x1, y, x2, m_rLevels.bottom, m_clrLevel);
+					x1 = x2;
+				}
+			} else {	// all bins are zero; avoid divide by zero
+				dc.FillSolidRect(m_rLevels, m_clrBkgnd);
 			}
 			dc.ExcludeClipRect(m_rLevels);
 			dc.FillSolidRect(rc, m_clrMargin);

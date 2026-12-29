@@ -11,6 +11,7 @@
 		01		10jan25	add option to reuse histogram
 		02		20jan25	add edit source image
 		03		07sep26	add invert color
+		04		29dec26	make input histogram account for cropping
 
 */
 
@@ -52,10 +53,6 @@ public:
 	static const int m_arrUndoTitleId[UNDO_CODES];
 
 // Types
-	struct HISTOGRAM {
-		DWORD	m_arrLuma[HISTOGRAM_LEVELS];
-		DWORD	m_nLumaMax;
-	};
 	class CMyUndoManager : public CUndoManager {
 	public:
 		CMyUndoManager();
@@ -72,7 +69,6 @@ public:
 
 // Public data
 	CRect	m_rCrop;		// cropping rectangle
-	HISTOGRAM	m_histogram;	// histogram of input image
 	CString	m_sOrigPath;	// path of original image file
 	bool	m_bGotFauveChunk;	// true if we read fauve PNG chunk
 	BYTE	m_nDibRot;		// bitmap rotation
@@ -91,10 +87,11 @@ public:
 	bool	SetSourceImage(CString& sPath);
 	void	SetFauvePngFlags(BYTE nFlags);
 	void	GetFauvePngFlags(BYTE& nFlags) const;
+	bool	IsCropped() const;
+	void	GetCropRect(CRect& rCrop) const;
 
 // Operations
-	void	UpdateFauve(bool bReuseHistogram = false);
-	void	UpdateHistogram();
+	void	UpdateFauve(int nUpdateType = UT_NORMAL);
 	void	UpdateAllViews(CView* pSender, LPARAM lHint = 0L, CObject* pHint = NULL);	// not virtual!
 	static	void	RotateDibRef(const CDibEx& dibIn, CDibEx& dibOut, int nQuadrants = 1);
 	static	void	RotateDibRef(CDibEx& dib, int nQuadrants = 1);
@@ -172,3 +169,16 @@ protected:
 	afx_msg void OnEditSourceImage();
 	afx_msg void OnFileExportVideo();
 };
+
+inline bool CFauveDoc::IsCropped() const
+{
+	return !m_rCrop.IsRectNull();	// true if null crop rect
+}
+
+inline void CFauveDoc::GetCropRect(CRect& rCrop) const
+{
+	if (IsCropped())	// if cropped
+		rCrop = m_rCrop;	// return crop rect
+	else	// uncropped
+		rCrop = CRect(CPoint(0, 0), m_dibIn.GetSize());	// return input rect
+}

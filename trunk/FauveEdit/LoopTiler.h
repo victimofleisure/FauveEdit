@@ -9,6 +9,7 @@
 		rev		date	comments
         00		26nov22	initial version
 		01		18jan25	add array of pointers to thread objects
+		02		29dec26	define maximum thread count
 
 */
 
@@ -21,6 +22,11 @@ public:
 // Construction
 	CLoopTiler();
 	virtual ~CLoopTiler();
+
+// Constants
+	enum {
+		MAX_THREADS = BYTE_MAX,
+	};
 
 // Accessors
 	int		GetThreadCount() const;

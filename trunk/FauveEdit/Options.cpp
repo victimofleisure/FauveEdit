@@ -8,12 +8,14 @@
 		revision history:
 		rev		date	comments
         00      27dec22	initial version
+        01      29dec26	fix thread count clamping
 
 */
 
 #include "stdafx.h"
 #include "Options.h"
 #include "RegTempl.h"
+#include "LoopTiler.h"
 
 #define RK_MULTITHREADING_TYPE	_T("MultithreadingType")
 #define RK_THREAD_COUNT			_T("ThreadCount")
@@ -59,12 +61,16 @@ int COptions::GetCoreCount()
 
 int COptions::GetThreadCount() const
 {
+	int	nThreads;
 	switch (m_nMultithreadingType) {
 	case MT_ONE_THREAD_PER_CORE:
-		return GetCoreCount();
+		nThreads = GetCoreCount();
+		break;
 	case MT_CUSTOM_THREADS:
-		return CLAMP(m_nThreadCount, 1, BYTE_MAX);
+		nThreads = m_nThreadCount;
+		break;
 	default:
-		return 1;
+		nThreads = 1;
 	}
+	return CLAMP(nThreads, 1, CLoopTiler::MAX_THREADS);
 }

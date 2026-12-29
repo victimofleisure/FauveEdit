@@ -8,6 +8,7 @@
 		revision history:
 		rev		date	comments
         00		29apr20	initial version
+		01		29dec26	use accessor for cropped state
 
 */
 
@@ -161,14 +162,14 @@ void CCropBar::OnLButtonDown(UINT nFlags, CPoint point)
 				if (m_trk.TrackRubberBand(this, point)) {	// do tracking
 					UpdateCrop();
 				} else {	// tracking failed
-					if (pDoc->m_rCrop.IsRectEmpty()) {	// if crop doesn't exist
+					if (pDoc->IsCropped()) {	// if cropping
+						m_trk.m_rect.SetRectEmpty();	// remove crop
+					} else {	// uncropped
 						CSize	sz(m_rBox.Size().cx / 2, m_rBox.Size().cy / 2);
 						if (sz.cx && sz.cy) {	// if valid size, create default crop
 							CSize	szOffset(sz.cx / 2, sz.cy / 2);
 							m_trk.m_rect = CRect(m_rBox.CenterPoint() - szOffset, sz);
 						}
-					} else {	// crop exists
-						m_trk.m_rect.SetRectEmpty();	// remove crop
 					}
 					UpdateCrop();
 				}

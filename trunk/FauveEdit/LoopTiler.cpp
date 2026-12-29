@@ -9,6 +9,7 @@
 		rev		date	comments
         00		26nov22	initial version
 		01		18jan25	disable thread auto-delete to avoid race
+		02		29dec26	define maximum thread count
 
 */
 
@@ -29,7 +30,7 @@ CLoopTiler::~CLoopTiler()
 
 bool CLoopTiler::Create(int nThreads)
 {
-	ASSERT(nThreads >= 0 && nThreads <= MAXIMUM_WAIT_OBJECTS);
+	ASSERT(nThreads >= 0 && nThreads <= MAX_THREADS);
 	// create events and initialize members
 	if (!m_evtStart[0].Create(NULL, TRUE, FALSE, NULL))	// manual reset
 		return false;
@@ -66,12 +67,13 @@ bool CLoopTiler::Destroy()
 		m_bIsExiting = true;	// set exit flag first; order matters
 		m_evtStart[0].Set();	// set both start events so we can't lose
 		m_evtStart[1].Set();
-		// wait for all threads to exit
-		DWORD	nRet = WaitForMultipleObjects(m_arrThreadHandle.GetSize(), 
-			m_arrThreadHandle.GetData(), TRUE, INFINITE);
-		if (nRet != WAIT_OBJECT_0) {	// if wait failed
-			ASSERT(0);	// if this ever happens, our state is invalid
-			return false;
+		// Wait for all worker threads to exit.
+		for (int iThread = 0; iThread < m_arrThreadHandle.GetSize(); iThread++) {
+			DWORD nRet = WaitForSingleObject(m_arrThreadHandle[iThread], INFINITE);
+			if (nRet != WAIT_OBJECT_0) {
+				ASSERT(0);
+				return false;
+			}
 		}
 	}
 	// clean up

@@ -11,6 +11,7 @@
 		01		10jan25	add option to reuse histogram
 		02		23jan25	apply hue shift to bins instead of pixels
 		03		07sep26	add invert color
+		04		29dec26	avoid divide by zero when all bins are zero
 
 */
 
@@ -45,7 +46,7 @@ void CFauve::FauveRef(bool bReuseHistogram)
 		BYTE	nInvertMask = m_bInvertColor ? 0xff : 0;
 		for (int iChan = 0; iChan < COLOR_CHANNELS; iChan++) {	// for each color channel
 			UINT	*pSample = m_arrBin[iChan];
-			UINT	nMaxVal = 0;
+			UINT	nMaxVal = 1; // avoids divide by zero if all bins are zero
 			int	iVal;
 			for (iVal = 0; iVal < COLOR_VALUES; iVal++) {	// for each color value
 				if (pSample[iVal] > nMaxVal)	// if sample exceeds maximum
@@ -74,7 +75,8 @@ void CFauve::FauveFast(bool bReuseHistogram)
 	ASSERT(!m_dibIn.IsEmpty());
 	ASSERT(!m_dibOut.IsEmpty());
 	ASSERT(m_rCrop.Size() == m_dibOut.GetSize());
-	ASSERT(m_rCrop.bottom <= m_dibIn.GetSize().cy);
+	ASSERT(m_rCrop.left >= 0 && m_rCrop.right <= m_dibIn.GetSize().cx);
+	ASSERT(m_rCrop.top >= 0 && m_rCrop.bottom <= m_dibIn.GetSize().cy);
 	ASSERT(m_arrLuma[L_BLACK] < m_arrLuma[L_WHITE]);
 	ASSERT(m_dibIn.GetPixelFormat() == CDibEx::PF_BPP32);	// 32-bit color depth only
 	ASSERT(m_dibOut.GetPixelFormat() == CDibEx::PF_BPP32);	// 32-bit color depth only
@@ -115,7 +117,7 @@ void CFauve::FauveFast(bool bReuseHistogram)
 		for (int iChan = 0; iChan < COLOR_CHANNELS; iChan++) {	// for each color channel
 			pBin = m_arrBin[iChan];
 			pBinEnd = pBin + COLOR_VALUES;
-			UINT	nMaxVal = 0;
+			UINT	nMaxVal = 1; // avoids divide by zero if all bins are zero
 			while (pBin < pBinEnd) {	// for each color value
 				if (*pBin > nMaxVal)	// if sample exceeds maximum
 					nMaxVal = *pBin;	// update maximum
@@ -123,7 +125,8 @@ void CFauve::FauveFast(bool bReuseHistogram)
 			}
 			pBin = m_arrBin[iChan];
 			while (pBin < pBinEnd) {	// for each color value
-				*pBin++ = Round(double(*pBin) / nMaxVal * 0xff) ^ nInvertMask;	// normalize sample
+				*pBin = Round(double(*pBin) / nMaxVal * 0xff) ^ nInvertMask;	// normalize sample
+				pBin++;	// post-increment separately to avoid undefined behavior
 			}
 		}
 	}

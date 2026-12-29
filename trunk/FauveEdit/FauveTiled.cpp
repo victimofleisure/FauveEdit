@@ -11,6 +11,7 @@
 		01		10jan25	add option to reuse histogram
 		02		23jan25	apply hue shift to bins instead of pixels
 		03		07sep26	add invert color
+		04		29dec26	add luma histogram
 
 */
 
@@ -24,11 +25,11 @@ CFauveTiled::CFauveTiled()
 	m_nCropWidth = 0;
 	m_nInStride = 0;
 	m_nOutStride = 0;
+	m_nUpdateType = 0;
 	m_nRenderStage = RST_HISTOGRAM;
-	m_bReuseHistogram = false;
 }
 
-void CFauveTiled::FauveMulti(bool bReuseHistogram)
+void CFauveTiled::FauveMulti(int nUpdateType)
 {
 	ASSERT(!m_dibIn.IsEmpty());
 	ASSERT(!m_dibOut.IsEmpty());
@@ -36,11 +37,13 @@ void CFauveTiled::FauveMulti(bool bReuseHistogram)
 	ASSERT(m_arrLuma[L_BLACK] < m_arrLuma[L_WHITE]);
 	ASSERT(m_dibIn.GetPixelFormat() == CDibEx::PF_BPP32);	// 32-bit color depth only
 	ASSERT(m_dibOut.GetPixelFormat() == CDibEx::PF_BPP32);	// 32-bit color depth only
+	m_nCropWidth = m_rCrop.Width();
+	m_nInStride = m_dibIn.GetStride() / sizeof(UINT);
+	m_nOutStride = m_dibOut.GetStride() / sizeof(UINT);
+	m_nUpdateType = nUpdateType;
 	int	nThreads = theApp.m_LoopTiler.GetThreadCount();
 	int	nHeight = m_rCrop.Height();
-	m_bReuseHistogram = bReuseHistogram;
 	if (nThreads != m_arrTile.GetSize() || nHeight != m_nPrevHeight) {
-		ASSERT(!bReuseHistogram);
 		m_arrTile.SetSize(nThreads);
 		m_nPrevHeight = nHeight;
 		int	nRowsPerTile = nHeight / nThreads;
@@ -59,10 +62,7 @@ void CFauveTiled::FauveMulti(bool bReuseHistogram)
 		}
 	}
 	UINT	*pBin, *pBinEnd;	// declare here to avoid compiler warnings
-	if (!bReuseHistogram) {
-		m_nCropWidth = m_rCrop.Width();
-		m_nInStride = m_dibIn.GetStride() / sizeof(UINT);
-		m_nOutStride = m_dibOut.GetStride() / sizeof(UINT);
+	if (nUpdateType != UT_REUSE_HISTOGRAM) {
 		m_nRenderStage = RST_HISTOGRAM;
 		theApp.m_LoopTiler.Run();	// compute histogram for each tile in parallel
 		// sum per-tile histograms
@@ -83,7 +83,7 @@ void CFauveTiled::FauveMulti(bool bReuseHistogram)
 		for (int iChan = 0; iChan < COLOR_CHANNELS; iChan++) {	// for each color channel
 			pBin = m_arrBin[iChan];
 			pBinEnd = pBin + COLOR_VALUES;
-			UINT	nMaxVal = 0;
+			UINT	nMaxVal = 1; // avoids divide by zero if all bins are zero
 			while (pBin < pBinEnd) {	// for each color value
 				if (*pBin > nMaxVal)	// if sample exceeds maximum
 					nMaxVal = *pBin;	// update maximum
@@ -91,7 +91,8 @@ void CFauveTiled::FauveMulti(bool bReuseHistogram)
 			}
 			pBin = m_arrBin[iChan];
 			while (pBin < pBinEnd) {	// for each color value
-				*pBin++ = Round(double(*pBin) / nMaxVal * 0xff) ^ nInvertMask;	// normalize sample
+				*pBin = Round(double(*pBin) / nMaxVal * 0xff) ^ nInvertMask;	// normalize sample
+				pBin++;	// post-increment separately to avoid undefined behavior
 			}
 		}
 	}
@@ -109,6 +110,21 @@ void CFauveTiled::FauveMulti(bool bReuseHistogram)
 		while (pBinCur < pBinTarget) {	// copy from first to target
 			*pIdx++ = *pBinCur++;
 		}
+	}
+	if (nUpdateType == UT_UPDATE_LUMA) {	// if updating luma
+		// sum per-tile luma, in groups of three
+		ZeroMemory(m_arrLumaBin, sizeof(m_arrLumaBin));
+		for (int iThread = 0; iThread < nThreads; iThread++) {
+			const UINT	*pBinIn = m_arrTile[iThread].arrLumaBin;
+			UINT	*pBinOut = m_arrLumaBin;
+			pBinOut[0] += pBinIn[0] + pBinIn[1];
+			for (int iVal = 1; iVal < COLOR_VALUES - 1; iVal++) {
+				int iSum = iVal * COLOR_CHANNELS;
+				pBinOut[iVal] += pBinIn[iSum - 1] + pBinIn[iSum] + pBinIn[iSum + 1];
+			}
+			pBinOut[COLOR_VALUES - 1] += pBinIn[LUMA_SUM_MAX - 1] + pBinIn[LUMA_SUM_MAX];
+		}
+		CalcMaxLuma();
 	}
 	m_nRenderStage = RST_TRANSLATE;
 	theApp.m_LoopTiler.Run();	// compute output pixels for each tile in parallel
@@ -128,24 +144,12 @@ void CFauveTiled::FauveCallback(int iThread)
 		while (pBin < pBinEnd) {
 			*pBin++ = 0;
 		}
-		int	nLumaMin = m_arrLuma[L_BLACK] * 3 - 1;	// matches Round((r + g + b) / 3.0)
-		int	nLumaMax = m_arrLuma[L_WHITE] * 3 + 1;
-		for (int y = 0; y < tile.nRows; y++) {	// for each input row
-			const UINT	*pInPixel = pInRow + m_rCrop.left;
-			const UINT	*pInPixelEnd = pInPixel + nCols;
-			while (pInPixel < pInPixelEnd) {	// for each input column
-				UINT	clr = *pInPixel++;	// get input pixel
-				BYTE	r = GET_XRGB_R(clr);
-				BYTE	g = GET_XRGB_G(clr);
-				BYTE	b = GET_XRGB_B(clr);
-				int	nLuma = r + g + b;	// luma range scaled to avoid divide here
-				if (nLuma >= nLumaMin && nLuma <= nLumaMax) {	// if luma in range
-					tile.arrBin[C_R][r]++;	// update histogram bins
-					tile.arrBin[C_G][g]++;
-					tile.arrBin[C_B][b]++;
-				}
-			}
-			pInRow += nInStride;
+		// template avoids repeatedly testing update luma flag in innermost loop
+		if (m_nUpdateType == UT_UPDATE_LUMA) {	// if updating luma
+			ZeroMemory(tile.arrLumaBin, sizeof(tile.arrLumaBin));	// zero luma bins
+			CalcHistogram<true>(tile, nCols, nInStride);	// per-color and luma bins
+		} else {	// ignore luma
+			CalcHistogram<false>(tile, nCols, nInStride);	// per-color bins only
 		}
 	} else {	// render stage is translate
 		pInRow = tile.pInRow;	// saved in first pass
@@ -165,3 +169,71 @@ void CFauveTiled::FauveCallback(int iThread)
 		}
 	}
 }
+
+template<bool bUpdateLuma> 
+void CFauveTiled::CalcHistogram(TILE& tile, int nCols, int nInStride)
+{
+	int	nLumaMin = m_arrLuma[L_BLACK] * 3 - 1;	// matches Round((r + g + b) / 3.0)
+	int	nLumaMax = m_arrLuma[L_WHITE] * 3 + 1;
+	const UINT	*pInRow = tile.pInRow;
+	for (int y = 0; y < tile.nRows; y++) {	// for each input row
+		const UINT	*pInPixel = pInRow + m_rCrop.left;
+		const UINT	*pInPixelEnd = pInPixel + nCols;
+		while (pInPixel < pInPixelEnd) {	// for each input column
+			UINT	clr = *pInPixel++;	// get input pixel
+			BYTE	r = GET_XRGB_R(clr);
+			BYTE	g = GET_XRGB_G(clr);
+			BYTE	b = GET_XRGB_B(clr);
+			int	nLuma = r + g + b;	// luma range scaled to avoid divide here
+			if (bUpdateLuma)	// if updating luma
+				tile.arrLumaBin[nLuma]++;	// update luma bin
+			if (nLuma >= nLumaMin && nLuma <= nLumaMax) {	// if luma in range
+				tile.arrBin[C_R][r]++;	// update histogram bins
+				tile.arrBin[C_G][g]++;
+				tile.arrBin[C_B][b]++;
+			}
+		}
+		pInRow += nInStride;
+	}
+}
+
+void CFauveTiled::CalcLumaOnly(const CRect& rCrop)
+{
+	ASSERT(!m_dibIn.IsEmpty());
+	ASSERT(rCrop.left >= 0 && rCrop.right <= m_dibIn.GetSize().cx);
+	ASSERT(rCrop.top >= 0 && rCrop.bottom <= m_dibIn.GetSize().cy);
+	ASSERT(m_dibIn.GetPixelFormat() == CDibEx::PF_BPP32);	// 32-bit color depth only
+	ZeroMemory(m_arrLumaBin, sizeof(m_arrLumaBin));
+	CSize	sz(rCrop.Size());
+	const UINT	*pInRow = static_cast<UINT *>(m_dibIn.GetBits());
+	UINT	nInStride = m_dibIn.GetStride() / sizeof(UINT);
+	UINT	iStartPixel = (m_dibIn.GetSize().cy - rCrop.bottom) * nInStride;	// bottom-up
+	pInRow += iStartPixel;
+	int	y;
+	for (y = 0; y < sz.cy; y++) {	// for each input row
+		const UINT	*pInPixel = pInRow + rCrop.left;
+		const UINT	*pInPixelEnd = pInPixel + sz.cx;
+		while (pInPixel < pInPixelEnd) {	// for each input column
+			UINT	clr = *pInPixel++;	// get input pixel
+			BYTE	r = GET_XRGB_R(clr);
+			BYTE	g = GET_XRGB_G(clr);
+			BYTE	b = GET_XRGB_B(clr);
+			DWORD	nLuma = Round((r + g + b) / double(COLOR_CHANNELS));
+			m_arrLumaBin[nLuma]++;
+		}
+		pInRow += nInStride;
+	}
+	CalcMaxLuma();
+}
+
+void CFauveTiled::CalcMaxLuma()
+{
+	UINT	*pSample = m_arrLumaBin;
+	UINT	nMaxVal = 0;
+	for (int iVal = 0; iVal < COLOR_VALUES; iVal++) {
+		if (pSample[iVal] > nMaxVal)
+			nMaxVal = pSample[iVal];
+	}
+	m_nLumaMax = nMaxVal;
+}
+

@@ -11,6 +11,7 @@
 		01		10jan25	add option to reuse histogram
 		02		20jan25	add edit source image
 		03		07sep26	add invert color
+		04		29dec26	make input histogram account for cropping
 
 */
 
@@ -340,15 +341,14 @@ bool CFauveDoc::ReadSourceImage(CString sImgPath)
 	}
 	if (m_nDibRot)
 		RotateDibFast(m_dibIn, m_nDibRot);
-	if (!m_rCrop.IsRectEmpty()) {	// if cropping specified
+	if (IsCropped()) {	// if cropping specified
 		// clip cropping in case input bitmap dimensions changed
 		CRect	rImage(CPoint(0, 0), m_dibIn.GetSize());
 		if (!rImage.IntersectRect(m_rCrop, rImage))
 			rImage.SetRectEmpty();
 		m_rCrop = rImage;
 	}
-	UpdateFauve();
-	UpdateHistogram();
+	UpdateFauve(UT_UPDATE_LUMA);
 	return true;
 }
 
@@ -439,7 +439,7 @@ void CFauveDoc::SetScaledCropRect(const CRect& rBox, const CRect& rSrc, CView *p
 			Round(fBottom * szIn.cy));
 	}
 	SetModifiedFlag();
-	UpdateFauve();
+	UpdateFauve(UT_UPDATE_LUMA);	// cropping invalidates luma histogram
 	UpdateAllViews(pSender, HINT_CROP);
 }
 
@@ -460,7 +460,7 @@ bool CFauveDoc::SetCrop(const CRect& rCrop, CView *pSender)
 	NotifyUndoableEdit(0, UCODE_CROP);
 	m_rCrop = rNew;
 	SetModifiedFlag();
-	UpdateFauve();
+	UpdateFauve(UT_UPDATE_LUMA);	// cropping invalidates luma histogram
 	UpdateAllViews(pSender, HINT_CROP);
 	return true;
 }
@@ -495,7 +495,7 @@ void CFauveDoc::SetHue(int iChannel, BYTE nHueShift, CView *pSender)
 		return;
 	NotifyUndoableEdit(iChannel, UCODE_HUE, UE_COALESCE);
 	m_arrHue[iChannel] = nHueShift;
-	UpdateFauve(true);	// reuse histogram
+	UpdateFauve(UT_REUSE_HISTOGRAM);	// hue change needs remapping only
 	SetModifiedFlag();
 	UpdateAllViews(pSender, CFauveDoc::HINT_HUE);
 }
@@ -506,7 +506,7 @@ void CFauveDoc::SetHues(BYTE nRed, BYTE nGreen, BYTE nBlue, CView *pSender)
 	m_arrHue[C_R] = nRed;
 	m_arrHue[C_G] = nGreen;
 	m_arrHue[C_B] = nBlue;
-	UpdateFauve(true);	// reuse histogram
+	UpdateFauve(UT_REUSE_HISTOGRAM);	// hue change needs remapping only
 	SetModifiedFlag();
 	UpdateAllViews(pSender, CFauveDoc::HINT_HUE);
 }
@@ -542,13 +542,10 @@ void CFauveDoc::SetInvert(bool bInvert)
 	UpdateAllViews(NULL, HINT_INVERT);
 }
 
-void CFauveDoc::UpdateFauve(bool bReuseHistogram)
+void CFauveDoc::UpdateFauve(int nUpdateType)
 {
 	CRect	rCrop;
-	if (m_rCrop.IsRectNull())
-		rCrop = CRect(CPoint(0, 0), m_dibIn.GetSize());
-	else
-		rCrop = m_rCrop;
+	GetCropRect(rCrop);
 	CSize	szCrop(rCrop.Size());
 	// create output DIB if it's empty or crop size changed
 	if (m_dibOut.IsEmpty() || m_dibOut.GetSize() != szCrop) {
@@ -559,35 +556,13 @@ void CFauveDoc::UpdateFauve(bool bReuseHistogram)
 //	BENCH_START
 	if (theApp.m_options.UseThreads()) {	// if multithreading
 		theApp.m_LoopTiler.m_pTargetDoc = this;
-		FauveMulti(bReuseHistogram);
+		FauveMulti(nUpdateType);
 	} else {	// single threaded
-		FauveFast(bReuseHistogram);
+		FauveFast(nUpdateType == UT_REUSE_HISTOGRAM);
+		if (nUpdateType == UT_UPDATE_LUMA)	// if luma requested
+			CalcLumaOnly(rCrop);	// uodate luma
 	}
 //	BENCH_STOP
-}
-
-void CFauveDoc::UpdateHistogram()
-{
-	ZeroMemory(m_histogram.m_arrLuma, sizeof(m_histogram.m_arrLuma));
-	CSize	szIn = m_dibIn.GetSize();
-	const DWORD *pInPixel = static_cast<DWORD *>(m_dibIn.GetBits());
-	int	nPixels = szIn.cy * szIn.cx;
-	for (int iPixel = 0; iPixel < nPixels; iPixel++) {
-		DWORD	clr = *pInPixel++;
-		BYTE	r = GET_XRGB_R(clr);
-		BYTE	g = GET_XRGB_G(clr);
-		BYTE	b = GET_XRGB_B(clr);
-		DWORD	nLuma = Round((r + g + b) / double(COLOR_CHANNELS));
-		m_histogram.m_arrLuma[nLuma]++;
-	}
-	const int	nVals = _countof(m_histogram.m_arrLuma);
-	DWORD	*pSample = m_histogram.m_arrLuma;
-	DWORD	nMaxVal = 0;
-	for (int iVal = 0; iVal < nVals; iVal++) {
-		if (pSample[iVal] > nMaxVal)
-			nMaxVal = pSample[iVal];
-	}
-	m_histogram.m_nLumaMax = nMaxVal;
 }
 
 void CFauveDoc::RotateDibRef(const CDibEx& dibIn, CDibEx& dibOut, int nQuadrants)
@@ -732,7 +707,7 @@ void CFauveDoc::RestoreCrop(const CUndoState& State)
 {
 	const CUndoCrop	*pInfo = static_cast<CUndoCrop *>(State.GetObj());
 	m_rCrop = pInfo->m_rCrop;
-	UpdateFauve();
+	UpdateFauve(UT_UPDATE_LUMA);	// cropping invalidates luma histogram
 	UpdateAllViews(NULL, HINT_CROP);
 }
 
@@ -790,7 +765,7 @@ void CFauveDoc::RestoreHue(const CUndoState& State)
 	m_arrHue[C_R] = State.m_Val.p.x.c.al;
 	m_arrHue[C_G] = State.m_Val.p.x.c.ah;
 	m_arrHue[C_B] = State.m_Val.p.x.c.bl;
-	UpdateFauve(true);	// reuse histogram
+	UpdateFauve(UT_REUSE_HISTOGRAM);	// hue change needs remapping only
 	UpdateAllViews(NULL, HINT_HUE);
 }
 
@@ -1021,14 +996,11 @@ void CFauveDoc::OnUpdateEditRedo(CCmdUI *pCmdUI)
 
 void CFauveDoc::OnEditCrop()
 {
+	CRect	rCrop;
+	GetCropRect(rCrop);
 	CCropDlg	dlg;
-	if (m_rCrop.IsRectEmpty()) {
-		dlg.m_point = CPoint(0, 0);
-		dlg.m_size = m_dibIn.GetSize();
-	} else {
-		dlg.m_point = m_rCrop.TopLeft();
-		dlg.m_size = m_rCrop.Size();
-	}
+	dlg.m_point = rCrop.TopLeft();
+	dlg.m_size = rCrop.Size();
 	if (dlg.DoModal() == IDOK) {
 		SetCrop(CRect(dlg.m_point, dlg.m_size));
 	}
@@ -1115,7 +1087,7 @@ bool CFauveDoc::ExportVideo()
 		for (int iChan = 0; iChan < COLOR_CHANNELS; iChan++) {
 			m_arrHue[iChan] = arrHueSave[iChan] + BYTE(Round(theApp.m_options.m_fAnimationHueRate[iChan] * fScale));
 		}
-		UpdateFauve();
+		UpdateFauve(UT_REUSE_HISTOGRAM);	// only changing hue
 		UpdateAllViews(NULL, CFauveDoc::HINT_HUE);
 		// convert from 32 to 24 bits per pixel
 		CDibEx	dibTmp;
@@ -1142,7 +1114,7 @@ bool CFauveDoc::ExportVideo()
 		}
 	}
 	memcpy(m_arrHue, arrHueSave, sizeof(m_arrHue));
-	UpdateFauve();
+	UpdateFauve(UT_REUSE_HISTOGRAM);
 	UpdateAllViews(NULL, CFauveDoc::HINT_HUE);
 	return iFrame >= nFrames;
 }

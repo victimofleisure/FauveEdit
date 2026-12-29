@@ -10,6 +10,7 @@
         00		29apr20	initial version
 		01		17jan25	port to Direct2D
 		02		07sep26	fix hard-coded color channel count
+		03		29dec26	UpdateFauve takes update type instead of bool
 
 */
 
@@ -225,7 +226,7 @@ void CFauveView::OnTimer(UINT_PTR nIDEvent)
 		for (int iChan = 0; iChan < CFauve::COLOR_CHANNELS; iChan++) {
 			pDoc->m_arrHue[iChan] = m_arrPreAnimHue[iChan] + BYTE(Round(theApp.m_options.m_fAnimationHueRate[iChan] * fScale));
 		}
-		pDoc->UpdateFauve(true);	// reuse histogram
+		pDoc->UpdateFauve(CFauveTiled::UT_REUSE_HISTOGRAM);
 		pDoc->UpdateAllViews(NULL, CFauveDoc::HINT_HUE);
 		m_iFrame++;
 	} else {

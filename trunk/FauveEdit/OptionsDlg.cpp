@@ -8,6 +8,8 @@
 		revision history:
 		rev		date	comments
         00      27dec22	initial version
+		01		29dec26	limit thread count to maximum wait objects
+		02		29dec26	get maximum thread count from tiler
 
 */
 
@@ -47,7 +49,7 @@ void COptionsDlg::DoDataExchange(CDataExchange* pDX)
 	CDialog::DoDataExchange(pDX);
 	DDX_CBIndex(pDX, IDC_OPTIONS_MULTITHREADING_COMBO, m_nMultithreadingType);
 	DDX_Text(pDX, IDC_OPTIONS_CUSTOM_THREADS_EDIT, m_nThreadCount);
-	DDV_MinMaxInt(pDX, m_nThreadCount, 1, BYTE_MAX);
+	DDV_MinMaxInt(pDX, m_nThreadCount, 1, CLoopTiler::MAX_THREADS);
 	DDX_Control(pDX, IDC_OPTIONS_BACKGROUND_COLOR, m_wndColorButton);
 	DDX_Text(pDX, IDC_OPTIONS_ANIM_FRAME_RATE_EDIT, m_fAnimationFrameRate);
 	DDX_Text(pDX, IDC_OPTIONS_ANIM_HUE_RATE_EDIT1, m_fAnimationHueRate[0]);
