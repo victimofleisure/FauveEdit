@@ -34,7 +34,7 @@ public:
 
 // Operations
 	void	FauveMulti(int nUpdateType);
-	void	FauveCallback(int iThread);
+	void	FauveCallback(int iTile);
 	void	CalcLumaOnly(const CRect& rCrop);
 
 // Public data

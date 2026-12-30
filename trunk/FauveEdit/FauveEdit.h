@@ -9,6 +9,7 @@
 		rev		date	comments
         00		29apr20	initial version
 		01		10jan25	remove needless GDI+ init
+		02		30dec26	add command line parser for regression test
 
 */
 
@@ -26,7 +27,7 @@
 #include "Options.h"
 
 class CMainFrame;
-class CFauveDoc;
+class CFauveTiled;
 
 // CFauveEditApp:
 // See FauveEdit.cpp for the implementation of this class
@@ -40,9 +41,9 @@ public:
 // Types
 	class CFauveLoopTiler : public CLoopTiler {
 	public:
-		CFauveLoopTiler() { m_pTargetDoc = NULL; }
+		CFauveLoopTiler() { m_pTargetTiler = NULL; }
 		virtual	void OnThreadRun(int iThread);
-		CFauveDoc	*m_pTargetDoc;
+		CFauveTiled	*m_pTargetTiler;
 	};
 
 // Attributes
@@ -65,14 +66,15 @@ public:
 	bool	m_bDragPreview;
 	CFauveLoopTiler	m_LoopTiler;
 
+// Overrides
 	virtual void PreLoadState();
 	virtual void LoadCustomState();
 	virtual void SaveCustomState();
 
-// protected:
-	
-	afx_msg void OnAppAbout();
+// Message map
+protected:
 	DECLARE_MESSAGE_MAP()
+	afx_msg void OnAppAbout();
 };
 
 extern CFauveEditApp theApp;

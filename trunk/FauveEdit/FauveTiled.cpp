@@ -12,6 +12,7 @@
 		02		23jan25	apply hue shift to bins instead of pixels
 		03		07sep26	add invert color
 		04		29dec26	add luma histogram
+		05		30dec26	assert on zero threads
 
 */
 
@@ -41,16 +42,17 @@ void CFauveTiled::FauveMulti(int nUpdateType)
 	m_nInStride = m_dibIn.GetStride() / sizeof(UINT);
 	m_nOutStride = m_dibOut.GetStride() / sizeof(UINT);
 	m_nUpdateType = nUpdateType;
-	int	nThreads = theApp.m_LoopTiler.GetThreadCount();
+	int	nTiles = theApp.m_LoopTiler.GetThreadCount();
+	ASSERT(nTiles > 0);	// need at least one tile
 	int	nHeight = m_rCrop.Height();
-	if (nThreads != m_arrTile.GetSize() || nHeight != m_nPrevHeight) {
-		m_arrTile.SetSize(nThreads);
+	if (nTiles != m_arrTile.GetSize() || nHeight != m_nPrevHeight) {
+		m_arrTile.SetSize(nTiles);
 		m_nPrevHeight = nHeight;
-		int	nRowsPerTile = nHeight / nThreads;
-		int	nRemainder = nHeight % nThreads;
+		int	nRowsPerTile = nHeight / nTiles;
+		int	nRemainder = nHeight % nTiles;
 		int	nStart = 0;
-		for (int iThread = 0; iThread < nThreads; iThread++) {
-			TILE&	tile = m_arrTile[iThread];
+		for (int iTile = 0; iTile < nTiles; iTile++) {	// for each tile
+			TILE&	tile = m_arrTile[iTile];
 			int	nRows = nRowsPerTile;
 			if (nRemainder > 0) {
 				nRows++;
@@ -71,8 +73,8 @@ void CFauveTiled::FauveMulti(int nUpdateType)
 		while (pBin < pBinEnd) {
 			*pBin++ = 0;
 		}
-		for (int iThread = 0; iThread < nThreads; iThread++) {
-			UINT	*pBinIn = m_arrTile[iThread].arrBin[0];
+		for (int iTile = 0; iTile < nTiles; iTile++) {	// for each tile
+			UINT	*pBinIn = m_arrTile[iTile].arrBin[0];
 			UINT	*pBinOut = m_arrBin[0];
 			pBinEnd = pBinIn + HISTOGRAM_BINS;
 			while (pBinIn < pBinEnd) {
@@ -112,13 +114,14 @@ void CFauveTiled::FauveMulti(int nUpdateType)
 		}
 	}
 	if (nUpdateType == UT_UPDATE_LUMA) {	// if updating luma
-		// sum per-tile luma, in groups of three
 		ZeroMemory(m_arrLumaBin, sizeof(m_arrLumaBin));
-		for (int iThread = 0; iThread < nThreads; iThread++) {
-			const UINT	*pBinIn = m_arrTile[iThread].arrLumaBin;
+		for (int iTile = 0; iTile < nTiles; iTile++) {	// for each tile
+			// sum per-tile luma bins; each output bin sums three input bins,
+			// except first and last are special cases and only sum two bins
+			const UINT	*pBinIn = m_arrTile[iTile].arrLumaBin;
 			UINT	*pBinOut = m_arrLumaBin;
 			pBinOut[0] += pBinIn[0] + pBinIn[1];
-			for (int iVal = 1; iVal < COLOR_VALUES - 1; iVal++) {
+			for (int iVal = 1; iVal < COLOR_VALUES - 1; iVal++) {	// exclude first and last
 				int iSum = iVal * COLOR_CHANNELS;
 				pBinOut[iVal] += pBinIn[iSum - 1] + pBinIn[iSum] + pBinIn[iSum + 1];
 			}
@@ -130,9 +133,9 @@ void CFauveTiled::FauveMulti(int nUpdateType)
 	theApp.m_LoopTiler.Run();	// compute output pixels for each tile in parallel
 }
 
-void CFauveTiled::FauveCallback(int iThread)
+void CFauveTiled::FauveCallback(int iTile)
 {
-	TILE&	tile = m_arrTile[iThread];
+	TILE&	tile = m_arrTile[iTile];
 	int	nCols = m_nCropWidth;
 	int	nInStride = m_nInStride;
 	const UINT	*pInRow = static_cast<UINT *>(m_dibIn.GetBits());
@@ -234,6 +237,6 @@ void CFauveTiled::CalcMaxLuma()
 		if (pSample[iVal] > nMaxVal)
 			nMaxVal = pSample[iVal];
 	}
-	m_nLumaMax = nMaxVal;
+	m_nLumaMax = nMaxVal;	// can be zero
 }
 

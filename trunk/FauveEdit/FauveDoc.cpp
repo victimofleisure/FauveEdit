@@ -12,6 +12,7 @@
 		02		20jan25	add edit source image
 		03		07sep26	add invert color
 		04		29dec26	make input histogram account for cropping
+		05		30dec26	add regression test
 
 */
 
@@ -45,137 +46,6 @@
 #define new DEBUG_NEW
 #endif
 
-class CFauvePng {
-public:
-// Types
-	#pragma pack(push)
-	#pragma pack(1)
-	struct FAUVE_DATA {	// Fauve persistent data
-		struct FIXED {		// fixed-length portion of data
-			UINT	nSignature;	// data signature
-			UINT	nVersion;	// data version
-			RECT	rCrop;		// cropping rectangle
-			BYTE	nLumaMin;	// minimum luma value
-			BYTE	nLumaMax;	// maximum luma value
-			BYTE	nHueR;		// red hue shift
-			BYTE	nHueG;		// green hue shift
-			BYTE	nHueB;		// blue hue shift
-			BYTE	nUnused;	// reserved, must be zero
-			BYTE	nFlags;		// see fauve flags enum
-			BYTE	nPad;		// reserved, must be zero
-		};
-		FIXED	fixed;			// fixed-length portion of Fauve data
-		WCHAR	szOrigPath[1];	// Unicode path of original image file
-	};
-	struct FAUVE_CHUNK {	// define Fauve PNG chunk 
-		UINT	nSize;		// chunk data size in bytes
-		UINT	nType;		// chunk type (faUV)
-		FAUVE_DATA	data;	// variable-length chunk data
-	};
-	#pragma pack(pop)
-
-// Constants
-	enum {
-		FAUVE_DATA_SIGNATURE = 0xFAE92022,
-		FAUVE_DATA_VERSION = 1,
-	};
-	enum {	// define fauve flags
-		FF_ROTATION		= 0x03,	// bitmap rotation in clockwise quadrants
-		FF_INVERT		= 0x04,	// if non-zero, invert output colors
-	};
-	static const UINT	FAUVE_CHUNK_TYPE;
-
-// Operations
-	static	bool	AppendToPngFile(LPCTSTR pszPngPath, const FAUVE_DATA::FIXED& dataIn, LPCTSTR pszOrigPath);
-	static	bool	ReadFromPngFile(LPCTSTR pszPngPath, FAUVE_DATA::FIXED& dataOut, CString& sOrigPath);
-
-protected:
-	class CMyPngReader : public CPngReader {
-	public:
-		CString	m_sOrigPath;
-		FAUVE_DATA::FIXED	m_dataOut;
-		virtual	bool OnChunk();
-	};
-};
-
-const UINT CFauvePng::FAUVE_CHUNK_TYPE = CPngReader::MakeChunkType('f', 'a', 'U', 'V');
-
-bool CFauvePng::AppendToPngFile(LPCTSTR pszPngPath, const FAUVE_DATA::FIXED& dataIn, LPCTSTR pszOrigPath)
-{
-	CFile	f(pszPngPath, CFile::modeReadWrite);
-	static const UINT	arrEndChunkData[3] = {0, 0x444e4549, 0x826042ae};
-	UINT	arrEndChunkBuf[3];
-	const int END_CHUNK_SIZE = sizeof(arrEndChunkData);
-	f.Seek(-END_CHUNK_SIZE, CFile::end);
-	f.Read(arrEndChunkBuf, END_CHUNK_SIZE);
-	if (memcmp(arrEndChunkBuf, arrEndChunkData, END_CHUNK_SIZE)) {	// if end chunk not found
-		ASSERT(0);	// unexpected file format
-		return false;
-	}
-	FAUVE_CHUNK	chunk;
-	ZeroMemory(&chunk, sizeof(chunk));
-	CStringW	sOutPath(pszOrigPath);	// convert path to Unicode if necessary
-	LPCWSTR	pszOutPath = sOutPath;
-	int	nOutPathSize = (sOutPath.GetLength() + 1) * sizeof(WCHAR);	// include null terminator
-	chunk.nSize = _byteswap_ulong(sizeof(FAUVE_DATA::FIXED) + nOutPathSize);
-	chunk.nType = FAUVE_CHUNK_TYPE;
-	chunk.data.fixed = dataIn;
-	chunk.data.fixed.nSignature = static_cast<UINT>(FAUVE_DATA_SIGNATURE);
-	chunk.data.fixed.nVersion = FAUVE_DATA_VERSION;
-	const BYTE	*pCRCData = reinterpret_cast<const BYTE *>(&chunk.nType);
-	UINT	nCRC = 0xffffffffL;	// per PNG specification
-	nCRC = CPngReader::update_crc(nCRC, pCRCData, sizeof(FAUVE_DATA::FIXED) + sizeof(UINT));
-	nCRC = CPngReader::update_crc(nCRC, reinterpret_cast<const BYTE *>(pszOutPath), nOutPathSize);
-	nCRC = _byteswap_ulong(nCRC ^ 0xffffffffL);	// per PNG specification
-	f.Seek(-END_CHUNK_SIZE, CFile::end);
-	f.Write(&chunk, offsetof(FAUVE_CHUNK, data.szOrigPath));
-	f.Write(pszOutPath, nOutPathSize);
-	f.Write(&nCRC, sizeof(UINT));
-	f.Write(arrEndChunkData, END_CHUNK_SIZE);
-	return true;
-}
-
-bool CFauvePng::CMyPngReader::OnChunk()
-{
-	if (m_hdr.nType == FAUVE_CHUNK_TYPE) {	// if chunk type matches
-		const BYTE	*pChunkData = ReadChunk();
-		if (pChunkData == NULL)	// if chunk CRC error
-			return false;
-		const FAUVE_DATA	*pFauve = (const FAUVE_DATA *)pChunkData;
-		if (pFauve->fixed.nSignature != FAUVE_DATA_SIGNATURE)	// if invalid signature
-			return false;
-		m_dataOut = pFauve->fixed;	// success
-		m_sOrigPath = pFauve->szOrigPath;
-	} else {	// some other chunk
-		SkipChunk();
-	}
-	return true;
-}
-
-bool CFauvePng::ReadFromPngFile(LPCTSTR pszPngPath, FAUVE_DATA::FIXED& dataOut, CString& sOrigPath)
-{
-	CMyPngReader	reader;
-	if (!reader.Read(pszPngPath))
-		return false;
-	if (reader.m_sOrigPath.IsEmpty())
-		return false;
-	dataOut = reader.m_dataOut;
-	sOrigPath = reader.m_sOrigPath;
-	return true;
-}
-
-void CFauveDoc::SetFauvePngFlags(BYTE nFlags)
-{
-	m_nDibRot = nFlags & CFauvePng::FF_ROTATION;
-	m_bInvertColor = (nFlags & CFauvePng::FF_INVERT) != 0;
-}
-
-void CFauveDoc::GetFauvePngFlags(BYTE& nFlags) const
-{
-	nFlags = (m_nDibRot & CFauvePng::FF_ROTATION) |
-		(m_bInvertColor ? CFauvePng::FF_INVERT : 0);
-}
-
 // CFauveDoc
 
 const int CFauveDoc::m_arrUndoTitleId[UNDO_CODES] = {
@@ -192,7 +62,7 @@ IMPLEMENT_DYNCREATE(CFauveDoc, CDocument)
 
 CFauveDoc::CFauveDoc()
 {
-	m_rCrop.SetRectEmpty();
+	m_rOptCrop.SetRectEmpty();
 	m_arrLuma[L_BLACK] = 0;
 	m_arrLuma[L_WHITE] = BYTE_MAX;
 	ZeroMemory(m_arrHue, sizeof(m_arrHue));
@@ -227,6 +97,31 @@ BOOL CFauveDoc::OnNewDocument()
 	return TRUE;
 }
 
+void CFauveDoc::GetParams(const CFauvePng::FAUVE_DATA::FIXED& data, CFauve& fauve, BYTE& nDibRot, CRect& rCrop)
+{
+	rCrop = data.rCrop;
+	fauve.m_arrLuma[L_BLACK] = data.nLumaMin;
+	fauve.m_arrLuma[L_WHITE] = data.nLumaMax;
+	fauve.m_arrHue[C_R] = data.nHueR;
+	fauve.m_arrHue[C_G] = data.nHueG;
+	fauve.m_arrHue[C_B] = data.nHueB;
+	nDibRot = data.nFlags & CFauvePng::FF_ROTATION;
+	fauve.m_bInvertColor = (data.nFlags & CFauvePng::FF_INVERT) != 0;
+}
+
+void CFauveDoc::SetParams(CFauvePng::FAUVE_DATA::FIXED& data, const CFauve& fauve, BYTE nDibRot, const CRect& rCrop)
+{
+	ZeroMemory(&data, sizeof(data));
+	data.rCrop = rCrop;
+	data.nLumaMin = fauve.m_arrLuma[L_BLACK];
+	data.nLumaMax = fauve.m_arrLuma[L_WHITE];
+	data.nHueR = fauve.m_arrHue[C_R];
+	data.nHueG = fauve.m_arrHue[C_G];
+	data.nHueB = fauve.m_arrHue[C_B];
+	data.nFlags = (nDibRot & CFauvePng::FF_ROTATION) |
+		(fauve.m_bInvertColor ? CFauvePng::FF_INVERT : 0);
+}
+
 BOOL CFauveDoc::OnOpenDocument(LPCTSTR lpszPathName)
 {
 	CFauvePng::FAUVE_DATA::FIXED	data;
@@ -238,13 +133,7 @@ BOOL CFauveDoc::OnOpenDocument(LPCTSTR lpszPathName)
 			AfxFormatString1(sMsg, IDS_DOC_NEWER_VERSION, lpszPathName);
 			AfxMessageBox(sMsg);
 		}
-		m_rCrop = data.rCrop;
-		m_arrLuma[L_BLACK] = data.nLumaMin;
-		m_arrLuma[L_WHITE] = data.nLumaMax;
-		m_arrHue[C_R] = data.nHueR;
-		m_arrHue[C_G] = data.nHueG;
-		m_arrHue[C_B] = data.nHueB;
-		SetFauvePngFlags(data.nFlags);
+		GetParams(data, *this, m_nDibRot, m_rOptCrop);
 		m_bGotFauveChunk = true;
 	} else {
 		m_sOrigPath = lpszPathName;
@@ -265,47 +154,13 @@ BOOL CFauveDoc::OnSaveDocument(LPCTSTR lpszPathName)
 {
 	if (!CDocument::OnSaveDocument(lpszPathName))
 		return false;
-	// convert from 32 to 24 bits per pixel
-	CDibEx	dibTmp;
-	CSize	sz(m_dibOut.GetSize());
-	if (!dibTmp.Create(sz.cx, sz.cy, BPP_24)) {
-		AfxMessageBox(IDS_DOC_ERR_CANT_CREATE_DIB);
-		return false;
-	}
-	for (int y = 0; y < sz.cy; y++) {
-		for (int x = 0; x < sz.cx; x++) {
-			dibTmp.SetPixel(x, y, m_dibOut.GetPixel(x, y));
-		}
-	}
-	CImage	image;
-	image.Attach(dibTmp);
-	HRESULT	hr = image.Save(lpszPathName, Gdiplus::ImageFormatPNG);
-	image.Detach();	// detach before returning
-	if (FAILED(hr)) {
-		AfxMessageBox(IDS_DOC_ERR_CANT_SAVE_PNG);
-		return false;
-	}
-	// append fauve data to PNG file
-	CFauvePng::FAUVE_DATA::FIXED	data;
-	ZeroMemory(&data, sizeof(data));
-	data.rCrop = m_rCrop;
-	data.nLumaMin = m_arrLuma[L_BLACK];
-	data.nLumaMax = m_arrLuma[L_WHITE];
-	data.nHueR = m_arrHue[C_R];
-	data.nHueG = m_arrHue[C_G];
-	data.nHueB = m_arrHue[C_B];
-	GetFauvePngFlags(data.nFlags);
-	if (!CFauvePng::AppendToPngFile(lpszPathName, data, m_sOrigPath)) {
-		AfxMessageBox(IDS_DOC_ERR_CANT_APPEND_PNG);
-		return false;
-	}
-	return true;
+	return WriteOutputImage(*this, m_nDibRot, lpszPathName, m_sOrigPath, m_rOptCrop);
 }
 
-bool CFauveDoc::ReadSourceImage(CString sImgPath)
+bool CFauveDoc::ReadDib(LPCTSTR pszPath, CDibEx& dib)
 {
 	CImage image;
-	if (FAILED(image.Load(sImgPath))) {
+	if (FAILED(image.Load(pszPath))) {
 		AfxMessageBox(IDS_DOC_ERR_CANT_LOAD_IMAGE);
 		return false;
 	}
@@ -314,7 +169,7 @@ bool CFauveDoc::ReadSourceImage(CString sImgPath)
 	bitmap.Attach(image.Detach());
 	if (nBitsPerPixel == BPP_32) {	// if 32 bits per pixel
 		// already in desired format
-		if (!m_dibIn.Create(bitmap)) {
+		if (!dib.Create(bitmap)) {
 			AfxMessageBox(IDS_DOC_ERR_CANT_CREATE_BITMAP);
 			return false;
 		}
@@ -326,29 +181,188 @@ bool CFauveDoc::ReadSourceImage(CString sImgPath)
 			return false;
 		}
 		CSize	sz(dibTmp.GetSize());
-		if (!m_dibIn.Create(sz.cx, sz.cy, BPP_32)) {
+		if (!dib.Create(sz.cx, sz.cy, BPP_32)) {
 			AfxMessageBox(IDS_DOC_ERR_CANT_CREATE_DIB);
 			return false;
 		}
 		for (int y = 0; y < sz.cy; y++) {
 			for (int x = 0; x < sz.cx; x++) {
-				m_dibIn.SetPixel(x, y, dibTmp.GetPixel(x, y));
+				dib.SetPixel(x, y, dibTmp.GetPixel(x, y));
 			}
 		}
 	} else {
 		AfxMessageBox(IDS_DOC_ERR_BAD_IMAGE_TYPE);
 		return false;
 	}
+	return true;
+}
+
+bool CFauveDoc::ReadSourceImage(CString sImgPath)
+{
+	if (!ReadDib(sImgPath, m_dibIn))
+		return false;
 	if (m_nDibRot)
 		RotateDibFast(m_dibIn, m_nDibRot);
 	if (IsCropped()) {	// if cropping specified
 		// clip cropping in case input bitmap dimensions changed
 		CRect	rImage(CPoint(0, 0), m_dibIn.GetSize());
-		if (!rImage.IntersectRect(m_rCrop, rImage))
+		if (!rImage.IntersectRect(m_rOptCrop, rImage))
 			rImage.SetRectEmpty();
-		m_rCrop = rImage;
+		m_rOptCrop = rImage;
 	}
 	UpdateFauve(UT_UPDATE_LUMA);
+	return true;
+}
+
+bool CFauveDoc::WriteOutputImage(const CFauve& fauve, BYTE nDibRot, LPCTSTR pszOutPath, LPCTSTR pszSrcPath, const CRect& rOptCrop)
+{
+	// convert from 32 to 24 bits per pixel
+	CDibEx	dibTmp;
+	CSize	sz(fauve.m_dibOut.GetSize());
+	if (!dibTmp.Create(sz.cx, sz.cy, BPP_24)) {
+		AfxMessageBox(IDS_DOC_ERR_CANT_CREATE_DIB);
+		return false;
+	}
+	for (int y = 0; y < sz.cy; y++) {
+		for (int x = 0; x < sz.cx; x++) {
+			dibTmp.SetPixel(x, y, fauve.m_dibOut.GetPixel(x, y));
+		}
+	}
+	CImage	image;
+	image.Attach(dibTmp);
+	HRESULT	hr = image.Save(pszOutPath, Gdiplus::ImageFormatPNG);
+	image.Detach();	// detach before returning
+	if (FAILED(hr)) {
+		AfxMessageBox(IDS_DOC_ERR_CANT_SAVE_PNG);
+		return false;
+	}
+	// append fauve data to PNG file
+	CFauvePng::FAUVE_DATA::FIXED	data;
+	SetParams(data, fauve, nDibRot, rOptCrop);
+	if (!CFauvePng::AppendToPngFile(pszOutPath, data, pszSrcPath)) {
+		AfxMessageBox(IDS_DOC_ERR_CANT_APPEND_PNG);
+		return false;
+	}
+	return true;
+}
+
+static bool TestFileExists(LPCTSTR pszTestFolder, LPCTSTR pszFileName, CPathStr& sPath)
+{
+	sPath = pszTestFolder;
+	sPath.Append(pszFileName);
+	if (!PathFileExists(sPath)) {
+		AfxMessageBox(_T("Missing file \"") + sPath + '"');
+		return false;
+	}
+	return true;
+}
+
+bool CFauveDoc::CompareBitmaps(const CDibEx& dibSrc, const CDibEx& dibDst, int& nDiffs, CPoint& ptFirstDiff)
+{
+	nDiffs = 0;
+	ptFirstDiff = CPoint(0, 0);
+	if (dibSrc.IsEmpty())
+		return false;
+	if (dibDst.IsEmpty())
+		return false;
+	CSize	sz(dibSrc.GetSize());
+	if (dibDst.GetSize() != sz)
+		return false;
+	for (int y = 0; y < sz.cy; y++) {
+		for (int x = 0; x < sz.cx; x++) {
+			DWORD	nIn = dibSrc.GetPixel(x, y);
+			DWORD	nOut = dibDst.GetPixel(x, y);
+			if (nIn != nOut) {
+				if (!nDiffs)
+					ptFirstDiff = CPoint(x, y);
+				nDiffs++;
+			}
+		}
+	}
+	return nDiffs == 0;
+}
+
+bool CFauveDoc::VerifyOutput(LPCTSTR pszTestName, const CFauve& fauve, const CDibEx& dibRef)
+{
+	static const LPCTSTR pszFailImgFileName = _T("regression_test_fail.png");
+	int	nDiffs;
+	CPoint	ptFirstDiff;
+	if (!CompareBitmaps(fauve.m_dibOut, dibRef, nDiffs, ptFirstDiff)) {	// if mismatch
+		WriteOutputImage(fauve, 0, pszFailImgFileName, _T(""), fauve.m_rCrop);
+		CString	sMsg;
+		sMsg.Format(_T("%s FAIL.\n\nDiffs:\t%d\nFirst At:\t(%d, %d)"), 
+			pszTestName, nDiffs, ptFirstDiff.x, ptFirstDiff.y);
+		AfxMessageBox(sMsg);
+		return false;
+	}
+	return true;
+}
+
+bool CFauveDoc::RegressionTest(LPCTSTR pszTestFolder)
+{
+	static const LPCTSTR pszInImgName = _T("FauveTest01_IN.png");
+	static const LPCTSTR pszOutImgName = _T("FauveTest01_OUT.png");
+	CPathStr	sInImgPath, sOutImgPath;
+	// verify that test files exist in specified folder
+	if (!TestFileExists(pszTestFolder, pszInImgName, sInImgPath))
+		return false;
+	if (!TestFileExists(pszTestFolder, pszOutImgName, sOutImgPath))
+		return false;
+	// open output image and read its custom PNG data
+	CFauvePng::FAUVE_DATA::FIXED	data;
+	CString	sOrigPath;
+	if (!CFauvePng::ReadFromPngFile(sOutImgPath, data, sOrigPath)) {
+		AfxMessageBox(IDS_DOC_ERR_CANT_LOAD_IMAGE);
+		return false;
+	}
+	if (data.nVersion > CFauvePng::FAUVE_DATA_VERSION) {
+		CString	sMsg;
+		AfxFormatString1(sMsg, IDS_DOC_NEWER_VERSION, sOutImgPath);
+		AfxMessageBox(sMsg);
+		return false;
+	}
+	// copy parameters into fauve instance
+	CFauveTiled	fauve;
+	BYTE	nDibRot;
+	GetParams(data, fauve, nDibRot, fauve.m_rCrop);
+	ASSERT(!nDibRot);	// test doesn't handle rotation
+	// open input image
+	if (!ReadDib(sInImgPath, fauve.m_dibIn))
+		return false;
+	if (fauve.m_rCrop.IsRectEmpty())	// if no crop rectangle
+		fauve.m_rCrop = CRect(CPoint(0, 0), fauve.m_dibIn.GetSize());	// entire input image
+	CSize	szOutImg(fauve.m_rCrop.Size());	// output image is same size as crop
+	// create destination image to receive fauve result
+	if (!fauve.m_dibOut.Create(szOutImg.cx, szOutImg.cy, BPP_32)) {
+		AfxMessageBox(IDS_DOC_ERR_CANT_CREATE_BITMAP);
+		return false;
+	}
+	// open output image to use as reference for verification
+	CDibEx	dibRef;
+	if (!ReadDib(sOutImgPath, dibRef)) {
+		AfxMessageBox(IDS_DOC_ERR_CANT_LOAD_IMAGE);
+		return false;
+	}
+	fauve.m_dibOut.Clear();	// clear output image first
+	fauve.FauveRef();	// reference implementation
+	if (!VerifyOutput(_T("FauveRef"), fauve, dibRef))
+		return false;	// test failed
+	fauve.m_dibOut.Clear();	// clear output image first
+	fauve.FauveFast();	// fast implementation
+	if (!VerifyOutput(_T("FauveFast"), fauve, dibRef))
+		return false;	// test failed
+	const int	nThreads = 4;
+	if (!theApp.m_LoopTiler.Create(nThreads)) {
+		AfxMessageBox(IDS_APP_ERR_CANT_CREATE_THREADS);
+		return false;
+	}
+	fauve.m_dibOut.Clear();	// clear output image first
+	theApp.m_LoopTiler.m_pTargetTiler = &fauve;	// register callback
+	fauve.FauveMulti(UT_NORMAL);	// tiled implementation
+	if (!VerifyOutput(_T("FauveTiled"), fauve, dibRef))
+		return false;	// test failed
+	theApp.m_LoopTiler.m_pTargetTiler = NULL;	// deregister callback
+	AfxMessageBox(_T("All good."), MB_ICONINFORMATION);
 	return true;
 }
 
@@ -403,14 +417,14 @@ void CFauveDoc::UpdateAllViews(CView* pSender, LPARAM lHint, CObject* pHint)
 
 void CFauveDoc::GetScaledCropRect(const CRect& rBox, CRect& rDest) const
 {
-	if (m_rCrop.IsRectNull()) {
+	if (m_rOptCrop.IsRectNull()) {
 		rDest.SetRectEmpty();
 	} else {
 		CSize	szIn(m_dibIn.GetSize());
-		double	fLeft = double(m_rCrop.left) / szIn.cx;
-		double	fTop = double(m_rCrop.top) / szIn.cy;
-		double	fRight = double(m_rCrop.right) / szIn.cx;
-		double	fBottom = double(m_rCrop.bottom) / szIn.cy;
+		double	fLeft = double(m_rOptCrop.left) / szIn.cx;
+		double	fTop = double(m_rOptCrop.top) / szIn.cy;
+		double	fRight = double(m_rOptCrop.right) / szIn.cx;
+		double	fBottom = double(m_rOptCrop.bottom) / szIn.cy;
 		CSize	szBox(rBox.Size());
 		rDest = CRect(
 			Round(fLeft * szBox.cx) + rBox.left, 
@@ -424,7 +438,7 @@ void CFauveDoc::SetScaledCropRect(const CRect& rBox, const CRect& rSrc, CView *p
 {
 	NotifyUndoableEdit(0, UCODE_CROP);
 	if (rSrc.IsRectNull()) {
-		m_rCrop.SetRectEmpty();
+		m_rOptCrop.SetRectEmpty();
 	} else {
 		CSize	szBox = rBox.Size();
 		double	fLeft = double(rSrc.left - rBox.left) / szBox.cx;
@@ -432,7 +446,7 @@ void CFauveDoc::SetScaledCropRect(const CRect& rBox, const CRect& rSrc, CView *p
 		double	fRight = double(rSrc.right - rBox.left) / szBox.cx;
 		double	fBottom = double(rSrc.bottom - rBox.top) / szBox.cy;
 		CSize	szIn = m_dibIn.GetSize();
-		m_rCrop = CRect(
+		m_rOptCrop = CRect(
 			Round(fLeft * szIn.cx), 
 			Round(fTop * szIn.cy), 
 			Round(fRight * szIn.cx), 
@@ -455,10 +469,10 @@ bool CFauveDoc::SetCrop(const CRect& rCrop, CView *pSender)
 		if (rNew == rImage)	// if cropping equals image
 			rNew.SetRectEmpty();	// same as no cropping
 	}
-	if (rNew == m_rCrop)	// if cropping unchanged
+	if (rNew == m_rOptCrop)	// if cropping unchanged
 		return true;	// nothing to do
 	NotifyUndoableEdit(0, UCODE_CROP);
-	m_rCrop = rNew;
+	m_rOptCrop = rNew;
 	SetModifiedFlag();
 	UpdateFauve(UT_UPDATE_LUMA);	// cropping invalidates luma histogram
 	UpdateAllViews(pSender, HINT_CROP);
@@ -526,7 +540,7 @@ void CFauveDoc::Rotate(int nQuadrants)
 {
 	NotifyUndoableEdit(0, UCODE_ROTATE);
 	RotateDibFast(m_dibIn, nQuadrants);
-	RotateSubrect(m_rCrop, m_dibIn.GetSize(), nQuadrants);
+	RotateSubrect(m_rOptCrop, m_dibIn.GetSize(), nQuadrants);
 	m_nDibRot = (m_nDibRot + nQuadrants) & MAX_QUADRANT;
 	SetModifiedFlag();
 	UpdateFauve();
@@ -552,10 +566,10 @@ void CFauveDoc::UpdateFauve(int nUpdateType)
 		if (!m_dibOut.Create(szCrop.cx, szCrop.cy, BPP_32))
 			AfxThrowInvalidArgException();
 	}
-	CFauve::m_rCrop = rCrop;	// copy to base class rectangle
+	m_rCrop = rCrop;	// copy crop rectangle to base class
 //	BENCH_START
 	if (theApp.m_options.UseThreads()) {	// if multithreading
-		theApp.m_LoopTiler.m_pTargetDoc = this;
+		theApp.m_LoopTiler.m_pTargetTiler = this;
 		FauveMulti(nUpdateType);
 	} else {	// single threaded
 		FauveFast(nUpdateType == UT_REUSE_HISTOGRAM);
@@ -699,14 +713,14 @@ void CFauveDoc::SaveCrop(CUndoState& State)
 {
 	CRefPtr<CUndoCrop>	pInfo;
 	pInfo.CreateObj();
-	pInfo->m_rCrop = m_rCrop;
+	pInfo->m_rOptCrop = m_rOptCrop;
 	State.SetObj(pInfo);
 }
 
 void CFauveDoc::RestoreCrop(const CUndoState& State)
 {
 	const CUndoCrop	*pInfo = static_cast<CUndoCrop *>(State.GetObj());
-	m_rCrop = pInfo->m_rCrop;
+	m_rOptCrop = pInfo->m_rOptCrop;
 	UpdateFauve(UT_UPDATE_LUMA);	// cropping invalidates luma histogram
 	UpdateAllViews(NULL, HINT_CROP);
 }
@@ -722,7 +736,7 @@ void CFauveDoc::RestoreRotate(const CUndoState& State)
 	int	nDeltaRot = (nPrevRot - m_nDibRot) & MAX_QUADRANT;
 	m_nDibRot = static_cast<BYTE>(nPrevRot);
 	RotateDibFast(m_dibIn, nDeltaRot);
-	RotateSubrect(m_rCrop, m_dibIn.GetSize(), nDeltaRot);
+	RotateSubrect(m_rOptCrop, m_dibIn.GetSize(), nDeltaRot);
 	UpdateFauve();
 	UpdateAllViews(NULL, HINT_ROTATE);
 }

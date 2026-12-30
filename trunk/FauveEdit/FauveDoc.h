@@ -12,6 +12,7 @@
 		02		20jan25	add edit source image
 		03		07sep26	add invert color
 		04		29dec26	make input histogram account for cropping
+		05		30dec26	add regression test
 
 */
 
@@ -24,6 +25,7 @@
 #include "Undoable.h"
 #include "UndoManager.h"
 #include "UndoCodes.h"
+#include "FauvePng.h"
 
 class CFauveDoc : public CDocument, public CFauveTiled, public CUndoable
 {
@@ -68,7 +70,7 @@ public:
 	};
 
 // Public data
-	CRect	m_rCrop;		// cropping rectangle
+	CRect	m_rOptCrop;		// optional cropping rectangle; may be empty
 	CString	m_sOrigPath;	// path of original image file
 	bool	m_bGotFauveChunk;	// true if we read fauve PNG chunk
 	BYTE	m_nDibRot;		// bitmap rotation
@@ -85,8 +87,6 @@ public:
 	void	SetInvert(bool bInvert);
 	void	Rotate(int nQuadrants = 1);
 	bool	SetSourceImage(CString& sPath);
-	void	SetFauvePngFlags(BYTE nFlags);
-	void	GetFauvePngFlags(BYTE& nFlags) const;
 	bool	IsCropped() const;
 	void	GetCropRect(CRect& rCrop) const;
 
@@ -100,8 +100,6 @@ public:
 	static	void	RotateSubrect(CRect& rect, const CSize& szParent, int nQuadrants = 1);
 	bool	ExportVideo();
 	void	ApplyOptions(const COptions *pPrevOptions);
-	bool	PromptSourceImagePath(CString& sImgPath);
-	bool	ReadSourceImage(CString sImgPath);
 
 // Overrides
 	virtual BOOL OnNewDocument();
@@ -124,7 +122,7 @@ public:
 // Types
 	class CUndoCrop : public CRefObj {
 	public:
-		CRect	m_rCrop;
+		CRect	m_rOptCrop;
 	};
 
 // Overrides
@@ -135,6 +133,17 @@ public:
 #endif
 
 // Helpers
+	bool	PromptSourceImagePath(CString& sImgPath);
+	bool	ReadSourceImage(CString sImgPath);
+	static	bool	ReadDib(LPCTSTR pszPath, CDibEx& dib);
+	static	bool	WriteOutputImage(const CFauve& fauve, BYTE nDibRot, LPCTSTR pszOutPath, LPCTSTR pszSrcPath, const CRect& rOptCrop);
+	static	bool	CompareBitmaps(const CDibEx& dibSrc, const CDibEx& dibDst, int& nDiffs, CPoint& ptFirstDiff);
+	static	bool	VerifyOutput(LPCTSTR pszTestName, const CFauve& fauve, const CDibEx& dibRef);
+	static	bool	RegressionTest(LPCTSTR pszTestFolder);
+	static	void	GetParams(const CFauvePng::FAUVE_DATA::FIXED& data, CFauve& fauve, BYTE& nDibRot, CRect& rCrop);
+	static	void	SetParams(CFauvePng::FAUVE_DATA::FIXED& data, const CFauve& fauve, BYTE nDibRot, const CRect& rCrop);
+
+// Undo helpers
 	void	SaveCrop(CUndoState& State);
 	void	RestoreCrop(const CUndoState& State);
 	void	SaveRotate(CUndoState& State);
@@ -172,13 +181,13 @@ protected:
 
 inline bool CFauveDoc::IsCropped() const
 {
-	return !m_rCrop.IsRectNull();	// true if null crop rect
+	return !m_rOptCrop.IsRectNull();	// true if null crop rect
 }
 
 inline void CFauveDoc::GetCropRect(CRect& rCrop) const
 {
 	if (IsCropped())	// if cropped
-		rCrop = m_rCrop;	// return crop rect
+		rCrop = m_rOptCrop;	// return crop rect
 	else	// uncropped
 		rCrop = CRect(CPoint(0, 0), m_dibIn.GetSize());	// return input rect
 }

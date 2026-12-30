@@ -554,13 +554,14 @@ BEGIN
     IDS_APP_LICENSE         "This program is free software; you can redistribute it and/or modify it under the terms of the GNU General Public License as published by the Free Software Foundation; either version 2 of the License, or (at your option) any later version.  This program is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU General Public License for more details.  You should have received a copy of the GNU General Public License along with this program; if not, write to the Free Software Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA 02111 USA."
     IDS_APP_UNKNOWN_SYSTEM_ERROR "Unknown system error %d (0x%X)"
     IDS_BAR_Crop            "Crop"
+    IDS_BAR_Histogram       "Histogram"
     IDS_BAR_Hue             "Hue"
     IDS_BAR_Levels          "Levels"
-    IDS_DOC_ERR_BAD_IMAGE_TYPE "Unsupported image type."
 END
 
 STRINGTABLE
 BEGIN
+    IDS_DOC_ERR_BAD_IMAGE_TYPE "Unsupported image type."
     IDS_DOC_ERR_CANT_APPEND_PNG "Can't append Fauve data to PNG file."
     IDS_DOC_ERR_CANT_CREATE_BITMAP "Can't create bitmap."
     IDS_DOC_ERR_CANT_CREATE_DIB "Can't create DIB."
@@ -577,11 +578,11 @@ BEGIN
     IDS_EDIT_MENU           "Edit"
     IDS_EDIT_REDO_PREFIX    "&Redo"
     IDS_EDIT_ROTATE         "Rotate"
-    IDS_EDIT_SOURCE_IMAGE   "Source Image"
 END
 
 STRINGTABLE
 BEGIN
+    IDS_EDIT_SOURCE_IMAGE   "Source Image"
     IDS_EDIT_UNDO_PREFIX    "&Undo"
     IDS_LEVELS_RANGE_ERROR  "Minimum must be less than maximum."
     IDS_PHASE_EXPORT_OVERWRITE_WARN 
@@ -591,13 +592,15 @@ BEGIN
     IDS_TOOLBAR_CUSTOMIZE   "Customize..."
     IDS_TOOLBAR_STANDARD    "Standard"
     IDP_OLE_INIT_FAILED     "OLE initialization failed.  Make sure that the OLE libraries are the correct version."
+    IDS_ERR_UNKNOWN_FLAG    "Unknown flag '%1'."
 END
 
 STRINGTABLE
 BEGIN
     IDR_MAINFRAME           "FauveEdit"
     IDR_FauveEditTYPE       "\nFauveEdit\nFauveEdit\nFauveEdit Files (*.png; *.jpg; *.gif; *.bmp)\n.png;.jpg;.gif;.bmp\nFauveEdit.Document\nFauveEdit.Document"
-    IDS_BAR_Histogram       "Histogram"
+    IDS_ERR_PARAM_MISSING   "Missing parameter for flag '%1'."
+    IDS_ERR_PARAM_INVALID   "Invalid parameter for flag '%1'."
 END
 
 STRINGTABLE

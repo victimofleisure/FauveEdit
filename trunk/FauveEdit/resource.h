@@ -42,13 +42,16 @@
 #define IDS_EDIT_ROTATE                 223
 #define IDS_EDIT_SOURCE_IMAGE           224
 #define IDS_EDIT_UNDO_PREFIX            225
-#define IDS_LEVELS_RANGE_ERROR          226
-#define IDS_PHASE_EXPORT_OVERWRITE_WARN 227
-#define IDS_RECDLG_CUSTOM               228
-#define IDS_SOURCE_DLG_CAPTION          229
-#define IDS_TOOLBAR_CUSTOMIZE           230
-#define IDS_TOOLBAR_STANDARD            231
-#define IDP_OLE_INIT_FAILED             232
+#define IDS_ERR_PARAM_INVALID           226
+#define IDS_ERR_PARAM_MISSING           227
+#define IDS_ERR_UNKNOWN_FLAG            228
+#define IDS_LEVELS_RANGE_ERROR          229
+#define IDS_PHASE_EXPORT_OVERWRITE_WARN 230
+#define IDS_RECDLG_CUSTOM               231
+#define IDS_SOURCE_DLG_CAPTION          232
+#define IDS_TOOLBAR_CUSTOMIZE           233
+#define IDS_TOOLBAR_STANDARD            234
+#define IDP_OLE_INIT_FAILED             235
 #define IDC_ABOUT_LICENSE               1001
 #define IDC_ABOUT_VERSION               1002
 #define IDC_CROP_EDIT_HEIGHT            1003
@@ -112,7 +115,7 @@
 #ifdef APSTUDIO_INVOKED
 #ifndef APSTUDIO_READONLY_SYMBOLS
 #define _APS_3D_CONTROLS                1
-#define _APS_NEXT_RESOURCE_VALUE        233
+#define _APS_NEXT_RESOURCE_VALUE        236
 #define _APS_NEXT_COMMAND_VALUE         32794
 #define _APS_NEXT_CONTROL_VALUE         1035
 #define _APS_NEXT_SYMED_VALUE           101

@@ -208,6 +208,7 @@
     <ClInclude Include="Fauve.h" />
     <ClInclude Include="FauveEdit.h" />
     <ClInclude Include="FauveDoc.h" />
+    <ClInclude Include="FauvePng.h" />
     <ClInclude Include="FauveTiled.h" />
     <ClInclude Include="FauveView.h" />
     <ClInclude Include="FolderDialog.h" />
@@ -265,6 +266,7 @@
     <ClCompile Include="Fauve.cpp" />
     <ClCompile Include="FauveEdit.cpp" />
     <ClCompile Include="FauveDoc.cpp" />
+    <ClCompile Include="FauvePng.cpp" />
     <ClCompile Include="FauveTiled.cpp" />
     <ClCompile Include="FauveView.cpp" />
     <ClCompile Include="FolderDialog.cpp" />

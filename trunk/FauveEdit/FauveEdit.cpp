@@ -10,6 +10,7 @@
         00		29apr20	initial version
 		01		10jan25	remove needless GDI+ init
 		02		15jan25	move thread launch before command line processing
+		03		30dec26	add command line parser for regression test
 
 */
 
@@ -30,6 +31,7 @@
 #include "Win32Console.h"
 #include "Gdiplus.h"
 #include "LoopTiler.h"
+#include "PathStr.h"
 
 #ifdef _DEBUG
 #define new DEBUG_NEW
@@ -70,6 +72,92 @@ CFauveEditApp::CFauveEditApp()
 
 CFauveEditApp theApp;
 
+// Command line parser
+
+class CParamParser : public CCommandLineInfo {
+public:
+// Construction
+	CParamParser();
+	virtual ~CParamParser();
+
+// Operations
+	bool	ParseCommandLine();
+
+// Overrides
+	virtual void ParseParam(const TCHAR* pszParam, BOOL bFlag, BOOL bLast);
+
+// Public data
+	CString	m_sTestFolder;		// path of folder containing reference images
+
+protected:
+// Constants
+	enum {
+		FLAG_test,
+		FLAGS
+	};
+	static const LPCTSTR m_aFlag[FLAGS];	// array of flag name strings
+
+// Data members
+	int		m_iFlag;			// index of flag expecting a parameter
+
+// Overrideables
+	virtual void OnError(int nErrID, LPCTSTR pszParam, LPCTSTR pszErrInfo = NULL);
+};
+
+const LPCTSTR CParamParser::m_aFlag[FLAGS] = {_T("test")};
+
+CParamParser::CParamParser()
+{
+}
+
+CParamParser::~CParamParser()
+{
+}
+
+void CParamParser::OnError(int nErrID, LPCTSTR pszParam, LPCTSTR pszErrInfo)
+{
+	UNREFERENCED_PARAMETER(pszErrInfo);
+	CString	sMsg;
+	AfxFormatString1(sMsg, nErrID, pszParam);
+	AfxMessageBox(sMsg);
+}
+
+void CParamParser::ParseParam(const TCHAR* pszParam, BOOL bFlag, BOOL bLast)
+{
+	// ParseCommandLine calls this callback for each parameter string
+	if (bFlag) {	// if flag
+		if (m_iFlag >= 0) {	// if parameter expected
+			OnError(IDS_ERR_PARAM_MISSING, m_aFlag[m_iFlag]);
+			m_iFlag = -1;
+		}
+		int iFlag;
+		for (iFlag = 0; iFlag < FLAGS; iFlag++) {	// for each supported flag
+			if (!_tcsicmp(pszParam, m_aFlag[iFlag]))	// if flag matches
+				break;	// flag found
+		}
+		if (iFlag < FLAGS) {	// if flag found
+			m_iFlag = iFlag;	// flag requires a parameter
+		} else {	// flag not found
+			OnError(IDS_ERR_UNKNOWN_FLAG, pszParam);
+		}
+	} else {	// parameter
+		if (m_iFlag >= 0) {	// if parameter expected
+			switch (m_iFlag) {
+			case FLAG_test:
+				m_sTestFolder = pszParam;
+				break;
+			}
+			m_iFlag = -1;	// mark parameter consumed
+		} else {	// parameter not expected
+			// assume filename
+		}
+	}
+	if (bLast) {	// if last token
+		if (m_iFlag >= 0) {	// if parameter expected
+			OnError(IDS_ERR_PARAM_MISSING, m_aFlag[m_iFlag]);
+		}
+	}
+}
 
 // CFauveEditApp initialization
 
@@ -99,6 +187,13 @@ BOOL CFauveEditApp::InitInstance()
 		return FALSE;
 	}
 
+	CParamParser	parser;
+	ParseCommandLine(parser);
+	if (!parser.m_sTestFolder.IsEmpty()) {
+		CFauveDoc::RegressionTest(parser.m_sTestFolder);
+		return 0;
+	}
+	
 	AfxEnableControlContainer();
 
 	EnableTaskbarInteraction();
@@ -230,8 +325,8 @@ void CFauveEditApp::SaveCustomState()
 
 void CFauveEditApp::CFauveLoopTiler::OnThreadRun(int iThread)
 {
-	ASSERT(m_pTargetDoc != NULL);	// else logic error
-	m_pTargetDoc->FauveCallback(iThread);
+	ASSERT(m_pTargetTiler != NULL);	// else logic error
+	m_pTargetTiler->FauveCallback(iThread);
 }
 
 // CFauveEditApp message handlers
